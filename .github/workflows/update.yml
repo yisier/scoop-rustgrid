@@ -1,0 +1,48 @@
+# Refresh bucket/rustgrid.json whenever yisier/rustgrid publishes a newer release.
+#
+# A repository's GITHUB_TOKEN can only write to its own repository, so this workflow polls the
+# latest release on a schedule; the main repository's release workflow can also dispatch it
+# immediately when a DISTRIBUTION_TOKEN secret is configured there. Run it by hand from the
+# Actions tab to pick up a release without waiting for the next tick.
+name: Update manifest
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-manifest
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Refresh bucket/rustgrid.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/update.mjs
+
+      - name: Commit manifest changes
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Manifest is already up to date."
+            exit 0
+          fi
+          version=$(node -p "require('./bucket/rustgrid.json').version")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/rustgrid.json
+          git commit -m "Update RustGrid to ${version}"
+          git push
